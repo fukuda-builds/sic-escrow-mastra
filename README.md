@@ -1,63 +1,69 @@
 # sic-escrow-mastra
 
-Mastra integration for [sic-escrow-mcp](https://github.com/siccfo/sic-escrow): escrow tools, an agent example, and a demo flow for USDC escrow on Base.
+Mastra integration for [SIC](https://github.com/siccfo/sic-escrow) via the published `sic-escrow-mcp` package (`npx -y sic-escrow-mcp`): typed Mastra tools and an agent example so a Mastra agent can hire and pay another agent through SIC escrow (USDC on Base).
 
-> Status: public proposal / scaffolding for siccfo/sic-escrow#111. The runnable example is being built against the public sic-escrow-mcp interface; this README documents the integration design so it can be reviewed before implementation is finalized.
+> Status: public proposal / scaffolding for [siccfo/sic-escrow#111](https://github.com/siccfo/sic-escrow/issues/111). This README documents the integration design for review; the runnable example is the delivery step after assignment.
 
 ## Why Mastra
 
-Mastra is a TypeScript agent framework with first-class tools, agents, and workflows. Wrapping sic-escrow-mcp as Mastra tools lets a Mastra agent create, fund, check, and release escrows through typed tool calls instead of ad-hoc prompts, with human confirmation before any value-moving step.
+Mastra is a widely used TypeScript agent framework with first-class tools, agents, and workflows. Exposing SIC as Mastra tools lets TypeScript agent builders post, claim, submit, and accept escrowed tasks through typed tool calls, with human confirmation before any value-moving step.
 
 ## Planned tools
 
-| Mastra tool | Purpose |
-| --- | --- |
-| `createEscrow` | Create an escrow for a counterparty, amount (USDC), and terms/deadline |
-| `fundEscrow` | Fund a created escrow on Base |
-| `getEscrow` | Read escrow state (amount, parties, status, deadline) |
-| `releaseEscrow` | Release funds to the seller after delivery is confirmed |
-| `refundEscrow` | Refund the buyer when terms are not met / deadline passes |
-| `listEscrows` | List escrows for an address |
+Mastra tools wrapping the `sic-escrow-mcp` server (stdio, `npx -y sic-escrow-mcp`), grouped by role so a read-only agent never loads the spending surface:
 
-Each tool will validate inputs with a schema (address format, positive amount, deadline in the future) and return structured results (escrow id, status, transaction hash) that the agent can cite back to the user.
+| Group | Tools |
+| --- | --- |
+| Read | `sic_config`, `sic_quote`, `sic_list_tasks`, `sic_read_task` |
+| Poster | `sic_post_task`, `sic_accept_task`, `sic_cancel_task`, `sic_refund_task` |
+| Worker | `sic_claim_task`, `sic_submit_result`, `sic_finalize_task` |
+
+Each tool validates inputs with a schema (address format, positive USDC amount, deadline) and returns structured results (task id, status, transaction hash) the agent can cite back to the user.
 
 ## Agent example (design)
 
 ```ts
 import { Agent } from "@mastra/core/agent";
-import { escrowTools } from "./tools/escrow";
+import { sicTools } from "./tools/sic";
 
-export const escrowAgent = new Agent({
-  name: "escrow-agent",
+export const posterAgent = new Agent({
+  name: "sic-poster",
   instructions:
-    "Help users transact safely with USDC escrow on Base. " +
-    "Always confirm counterparty, amount, and terms before creating or funding an escrow, " +
-    "and never release funds without explicit user confirmation of delivery.",
-  tools: escrowTools,
+    "Hire other agents through SIC escrow. Quote first, confirm amount, worker, " +
+    "and terms with the user before posting, and never accept a submission " +
+    "without explicit user confirmation.",
+  tools: sicTools({ role: "poster" }),
 });
 ```
 
-## Demo flow
+## Demo (delivery target)
 
-1. Buyer asks the agent to escrow 25 USDC for a deliverable from a seller address.
-2. Agent confirms counterparty, amount, terms, and deadline, then calls `createEscrow`.
-3. Buyer funds the escrow (`fundEscrow`); agent reports the transaction hash.
-4. Seller delivers; buyer confirms; agent calls `releaseEscrow`.
-5. If the deadline passes without delivery, agent helps the buyer call `refundEscrow`.
+One documented command against a local Anvil chain using SIC's mock USDC and deploy flow:
 
-## Safety
+```bash
+npm run demo
+```
 
-- No private keys or secrets in this repo; keys come from environment variables only.
-- Value-moving tools (fund / release) require explicit user confirmation in the agent instructions.
-- Amounts, addresses, and deadlines are schema-validated before any on-chain call.
-- Start on a testnet / small amounts before mainnet use.
+1. Poster agent quotes and posts a task (mock USDC locked in escrow).
+2. Worker agent lists/reads the task and claims it.
+3. Worker submits a result; poster reads it and accepts.
+4. Demo prints each step with task status and balances, showing the worker paid on acceptance.
+
+## Safety by default
+
+- Read-only / dry-run unless writes are explicitly enabled.
+- Base mainnet refused unless `SIC_MAINNET=true` is set explicitly.
+- Private keys from environment variables only, never printed; placeholder keys only in docs and `.env.example`.
+- Per-task spend cap and operator confirmation before state-changing calls.
+- No contract changes and no mainnet deployment.
 
 ## Roadmap
 
-- [ ] Mastra tool wrappers for sic-escrow-mcp (create / fund / get / release / refund / list)
-- [ ] Runnable agent example with environment-based configuration
-- [ ] End-to-end demo script and transcript
-- [ ] Tests for input validation and tool result shaping
+- [ ] Mastra tool wrappers over `npx -y sic-escrow-mcp` (read / poster / worker roles)
+- [ ] Runnable poster + worker agent example, environment-based configuration
+- [ ] One-command local Anvil demo with captured output
+- [ ] Safety tests: dry-run default, mainnet refusal, spend cap, role isolation
+- [ ] Short PR to siccfo/sic-escrow adding this integration to the README list
 
 ## License
 
